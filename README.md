@@ -21,7 +21,7 @@
 - 开发板：ESP32 Dev Module
 - Flash 模式：QIO
 - 分区表：`Default 4MB with spiffs`（需包含 SPIFFS/LittleFS 分区）
-- Arduino-ESP32 核心：2.0.17
+- Arduino-ESP32 核心：3.x（推荐 3.3.x）
 
 ### 引脚定义
 
@@ -41,7 +41,7 @@
 1. **xiaozhi-mcp**（作者 toddpan）：<https://github.com/toddpan/xiaozhi-esp32-mcp>
    - 将仓库下载后，把 `xiaozhi-mcp` 目录放入 Arduino 的 `libraries` 目录，或用「Sketch → Include Library → Add .ZIP Library」导入。
 2. **ArduinoJson**（作者 Benoit Blanchon）：在 Arduino 库管理器中搜索安装。
-3. **ESP32 Arduino Core 2.0.17**
+3. **ESP32 Arduino Core 3.x**（推荐 3.3.x）
 4. xiaozhi-mcp 内部还依赖 **arduinoWebSockets** 的 `WebSocketsClient`（库管理器安装）。
 
 ## 快速开始
