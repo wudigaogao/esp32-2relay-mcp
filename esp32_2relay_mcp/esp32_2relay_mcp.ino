@@ -1,4 +1,3 @@
-// 版本：V1.0.3
 /*
   板子类型：ESP32
   作者：高高
@@ -6,8 +5,9 @@
   旺旺：亲亲雨甄
   开发板：ESP32 Dev Module
   烧写模式：QIO
-  编程环境：ESP32核心2.0.17版本
+  编程环境：推荐 ESP32 Arduino 核心 3.x
   分区表：需选择含 SPIFFS/LittleFS 的分区（如 "Default 4MB with spiffs"）
+  版本：V2.1.3  LittleFS存储 + WiFi重试兜底 + 物理按键切换 + SandColor UI，重试次数默认 0，适配 ESP32 Arduino 核心 3.x，热点防闪断，控制页去掉页脚
 
   引脚分配：
     ch1  = 25   // 继电器1
@@ -28,7 +28,7 @@
 #include <esp_system.h>
 #include <esp_mac.h>
 
-#define FIRMWARE_VERSION "V1.0.3"
+#define FIRMWARE_VERSION "V2.1.3"
 
 /* ========================= 引脚定义 ========================= */
 #define ch1   25
@@ -143,8 +143,6 @@ bool loadConfig()
     cfg_wifi_pwd  = doc["pwd"]       | "";
     cfg_mcp_token = doc["token"]     | "";
     int r = doc["wifiRetry"] | 0;
-    // 旧配置没有迁移标记且仍为默认3时，自动改为0；后续保存的新设置不受影响
-    if(!doc["retryDefaultMigrated"].as<bool>() && r == 3) r = 0;
     if(r < 0) r = 0; if(r > 20) r = 20;
     cfg_wifi_retry = (uint8_t)r;
     Serial.println("已加载配置: boardId=" + boardSuffix + " wifiRetry=" + String(cfg_wifi_retry));
@@ -159,7 +157,6 @@ bool saveConfig()
     doc["pwd"]       = cfg_wifi_pwd;
     doc["token"]     = cfg_mcp_token;
     doc["wifiRetry"] = cfg_wifi_retry;
-    doc["retryDefaultMigrated"] = true;
     File f = LittleFS.open("/config.json", "w");
     if(!f){ Serial.println("写入 config.json 失败"); return false; }
     serializeJson(doc, f);
@@ -573,7 +570,6 @@ h2{font-size:20px;font-weight:700;color:var(--c-text-1);text-align:center;letter
       <button class="btn btn--secondary" onclick="location.href='/rename'">修改名称</button>
       <button class="btn btn--secondary" onclick="location.href='/'">返回配网页</button>
     </div>
-    <div class="foot">Mtools.taobao.com</div>
   </div>
 </div>
 <script>
@@ -995,6 +991,7 @@ void processScan()
 
 void startAP()
 {
+    if(isAPMode) return;        // 已在配网模式：不再重复关/开热点，避免热点闪断导致页面掉线
     Serial.println("===== 进入配网模式 =====");
     stopNetworkServices();
     flashLedQuick();
@@ -1130,7 +1127,16 @@ void loop()
     }
 
     // 长按 IO0 两秒进配网，长按十秒恢复出厂设置
-    if(digitalRead(KEY_CLR) == LOW)
+    // keyArmed：开机后必须先见到一次松开（HIGH）才允许计时，防止 GPIO0 被外部电路持续拉低导致误恢复出厂
+    static bool keyArmed = false;
+    if(digitalRead(KEY_CLR) == HIGH)
+    {
+        keyArmed = true;
+        keyPressStart = 0;
+        clearingFlag = false;
+        factoryFlag = false;
+    }
+    else if(keyArmed)
     {
         if(keyPressStart == 0) keyPressStart = millis();
         unsigned long heldMs = millis() - keyPressStart;
@@ -1145,10 +1151,6 @@ void loop()
             Serial.println("长按IO0，进入配网");
             startAP();
         }
-    } else {
-        keyPressStart = 0;
-        clearingFlag = false;
-        factoryFlag = false;
     }
 
     if(isAPMode)
