@@ -7,7 +7,7 @@
   烧写模式：QIO
   编程环境：推荐 ESP32 Arduino 核心 3.x
   分区表：需选择含 SPIFFS/LittleFS 的分区（如 "Default 4MB with spiffs"）
-  版本：V2.1.3  LittleFS存储 + WiFi重试兜底 + 物理按键切换 + SandColor UI，重试次数默认 0，适配 ESP32 Arduino 核心 3.x，热点防闪断，控制页去掉页脚
+  版本：V2.1.5  LittleFS存储 + WiFi重试兜底 + 物理按键切换 + SandColor UI，重试次数默认 0，适配 ESP32 Arduino 核心 3.x，热点防闪断，控制页去掉页脚，物理按键双向 50ms 防抖
 
   引脚分配：
     ch1  = 25   // 继电器1
@@ -28,7 +28,7 @@
 #include <esp_system.h>
 #include <esp_mac.h>
 
-#define FIRMWARE_VERSION "V2.1.3"
+#define FIRMWARE_VERSION "V2.1.5"
 
 /* ========================= 引脚定义 ========================= */
 #define ch1   25
@@ -106,8 +106,10 @@ int32_t scanRssis[MAX_SCAN];
 uint8_t scanEncs[MAX_SCAN];
 
 /* ========================= 物理按钮防抖 ========================= */
-bool btnLastState[2] = {true, true};   // INPUT_PULLUP：松开=HIGH=1
-bool btnLocked[2]    = {false, false}; // 按下后锁定一次，松开才解锁
+bool btnLastRead[2]  = {false, false};  // 上次原始读数：true=按下，开机默认未按下
+bool btnReleased[2]  = {true, true};    // 稳定状态：true=已松开
+unsigned long btnChangeMs[2] = {0, 0};  // 原始读数变化时刻
+const unsigned long btnDebounceMs = 50; // 防抖窗口：按下/松开都需稳定 50ms
 
 /* ========================= 基础工具 ========================= */
 
@@ -1039,18 +1041,17 @@ void factoryReset()
 void checkPhysicalButtons()
 {
     for(int i = 0; i < 2; i++){
-        bool pressed = (digitalRead(btnPin[i]) == LOW);   // INPUT_PULLUP，按下=LOW
-        if(pressed){
-            delay(20);   // 轻防抖
-            if(digitalRead(btnPin[i]) == LOW && !btnLocked[i]){
-                // 确实按下且未锁定 → 切换
-                uint8_t ch = i + 1;
-                bool next = !chState[i];
-                setCh(ch, next);
-                btnLocked[i] = true;
-            }
-        } else {
-            btnLocked[i] = false;   // 松开后解锁
+        bool raw = (digitalRead(btnPin[i]) == LOW);   // 原始读数：true=按下
+        if(raw != btnLastRead[i]){
+            btnLastRead[i] = raw;
+            btnChangeMs[i] = millis();
+        }
+        if(millis() - btnChangeMs[i] < btnDebounceMs) continue;   // 抖动期内不判定
+        if(raw && btnReleased[i]){            // 稳定地按下（松开→按下）
+            btnReleased[i] = false;
+            setCh(i + 1, !chState[i]);
+        } else if(!raw && !btnReleased[i]){   // 稳定地松开
+            btnReleased[i] = true;
         }
     }
 }
